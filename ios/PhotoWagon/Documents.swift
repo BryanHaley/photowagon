@@ -603,6 +603,7 @@ struct SaveSheet: View {
     @State var jxlLossless = true
     @State private var jxlQuality = 90.0
     @State private var jxlEffort = 7.0
+    @State private var srgb = false
 
     var body: some View {
         NavigationStack {
@@ -621,6 +622,7 @@ struct SaveSheet: View {
                 if format.ext == "jxl" {
                     JXLOptions(lossless: $jxlLossless, quality: $jxlQuality, effort: $jxlEffort, id: "save")
                 }
+                Toggle("Convert to sRGB", isOn: $srgb).accessibilityIdentifier("save.srgb")
                 if !toPhotos {
                     Picker("Where", selection: $inAppFolder) {
                         Text("On My iPhone › PhotoWagon").tag(true)
@@ -643,7 +645,7 @@ struct SaveSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
-                        guard let data = model.fileData(format.ext, jpegQuality: quality, jxl: (jxlLossless, jxlQuality, jxlEffort)) else { return }
+                        guard let data = model.fileData(format.ext, jpegQuality: quality, jxl: (jxlLossless, jxlQuality, jxlEffort), srgb: srgb, copy: copy || toPhotos) else { return }
                         let file = "\(name.isEmpty ? model.fileStem : name).\(format.ext)"
                         dismiss()
                         if toPhotos {
@@ -662,15 +664,22 @@ struct SaveSheet: View {
 }
 
 extension EditorModel {
-    /// Save As and Save a Copy's file in format `ext`.
-    func fileData(_ ext: String, jpegQuality: Double, jxl: (lossless: Bool, quality: Double, effort: Double)) -> Data? {
-        ext == "jxl" ? exportJXL(lossless: jxl.lossless, quality: Int(jxl.quality), effort: Int(jxl.effort))
-            : export(ext, quality: ext == "jpg" ? UInt8(jpegQuality) : nil)
+    /// Save As, Save a Copy and Save to Photos' file in format `ext`. `srgb`: Save As converts the
+    /// document to sRGB; the others convert only the file.
+    func fileData(_ ext: String, jpegQuality: Double, jxl: (lossless: Bool, quality: Double, effort: Double), srgb: Bool = false, copy: Bool = true) -> Data? {
+        if srgb, !copy {
+            run("edit.convertToProfile", ["profile": "srgb", "intent": "perceptual"])
+        }
+        let toSrgb = srgb && copy
+        if ext == "jxl" { return exportJXL(lossless: jxl.lossless, quality: Int(jxl.quality), effort: Int(jxl.effort), srgb: toSrgb) }
+        let quality: UInt8? = ext == "jpg" ? UInt8(jpegQuality) : nil
+        guard toSrgb else { return export(ext, quality: quality) }
+        do { return try editor.exportSrgb(format: ext, quality: quality) } catch { show(error); return nil }
     }
 
-    /// Quick Share's file: JPEG at quality 10 of 12 (85%).
+    /// Quick Share's file, in sRGB: JPEG at quality 10 of 12 (85%).
     func shareData(_ format: String) -> Data? {
-        export(format, quality: format == "jpg" ? 10 : nil)
+        do { return try editor.exportSrgb(format: format, quality: format == "jpg" ? 10 : nil) } catch { show(error); return nil }
     }
 
     func saveToPhotos(_ data: Data, name: String) {

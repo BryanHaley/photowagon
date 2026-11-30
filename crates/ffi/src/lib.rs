@@ -532,6 +532,21 @@ impl Editor {
         })
     }
 
+    /// [`Self::export`] converted to sRGB first, for sharing.
+    pub fn export_srgb(&self, format: String, quality: Option<u8>) -> Result<Vec<u8>> {
+        self.with(|inner| {
+            let doc = inner.doc().ok_or_else(|| FfiError::new("no document is open"))?;
+            let st = photocraft_engine::web_cmds::WebSettings { convert_to_srgb: true, ..Default::default() };
+            let srgb = photocraft_engine::web_cmds::web_document(&doc, &serde_json::json!({}), &st).map_err(FfiError::new)?.0;
+            let mut opts = photocraft_io::ExportOptions::default();
+            if let Some(q) = quality {
+                opts.encode.jpeg_quality = (10.0 + f32::from(q.min(12)) * 7.5).round() as u8;
+            }
+            let ext = format.trim_start_matches('.').to_ascii_lowercase();
+            photocraft_io::export(&srgb, &ext, &opts).map(|r| r.bytes).map_err(FfiError::new)
+        })
+    }
+
     /// The document as a JPEG XL file: lossless, or lossy at `quality` (0–100), at `effort`
     /// (1–10). For Export As: `width` resizes the copy, `srgb` converts it to sRGB, and without
     /// `transparency` it is composited over white.

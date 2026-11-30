@@ -44,6 +44,29 @@ final class ExportTests: XCTestCase {
         let png = try XCTUnwrap(model.shareData("png"))
         XCTAssertEqual(png.first, 0x89, "a PNG")
         XCTAssertEqual(SaveFormat.photos.map(\.ext), ["jpg", "png", "tiff"])
+        // A raw opens in ProPhoto; Quick Share sends sRGB.
+        model.run("edit.assignProfile", ["profile": "prophoto-compat"])
+        let shared = try XCTUnwrap(model.shareData("jpg"))
+        let image = try XCTUnwrap(CGImageSourceCreateWithData(shared as CFData, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) })
+        let space = try XCTUnwrap(image.colorSpace)
+        XCTAssertFalse(space.isWideGamutRGB, "sRGB, not ProPhoto")
+    }
+
+    func testSaveConvertsToSRGBOnlyWhenAsked() throws {
+        let model = makeModel(width: 200, height: 100)
+        model.run("edit.assignProfile", ["profile": "prophoto-compat"])
+        func wide(_ data: Data?) throws -> Bool {
+            let d = try XCTUnwrap(data)
+            let image = try XCTUnwrap(CGImageSourceCreateWithData(d as CFData, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) })
+            return try XCTUnwrap(image.colorSpace).isWideGamutRGB
+        }
+        let jxl = (lossless: true, quality: 90.0, effort: 7.0)
+        XCTAssertTrue(try wide(model.fileData("jpg", jpegQuality: 10, jxl: jxl)), "kept as it is by default")
+        let steps = model.historyNames.count
+        XCTAssertFalse(try wide(model.fileData("jpg", jpegQuality: 10, jxl: jxl, srgb: true)), "a copy in sRGB")
+        XCTAssertEqual(model.historyNames.count, steps, "the document is left alone")
+        XCTAssertFalse(try wide(model.fileData("tiff", jpegQuality: 10, jxl: jxl, srgb: true, copy: false)))
+        XCTAssertEqual(model.historyNames.last, "Convert to Profile", "Save As converts the document")
     }
 
     func testExportAsWritesOneFilePerSize() {

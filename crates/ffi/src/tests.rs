@@ -268,3 +268,19 @@ fn unzip_writes_the_files_and_refuses_names_that_leave_the_folder() {
     assert!(unzip(dir.join("none.zip").to_string_lossy().into_owned(), out).is_err());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn quick_share_converts_a_prophoto_document_to_srgb() {
+    let e = editor();
+    e.execute("tools.setColors".into(), r##"{"foreground":"#20a040"}"##.into()).unwrap();
+    e.execute("edit.fill".into(), r#"{"contents":"foreground"}"#.into()).unwrap();
+    e.execute("edit.assignProfile".into(), r#"{"profile":"prophoto-compat"}"#.into()).unwrap();
+    let plain = photocraft_codecs::decode(&e.export("jpg".into(), Some(10)).unwrap()).unwrap();
+    let shared = photocraft_codecs::decode(&e.export_srgb("jpg".into(), Some(10)).unwrap()).unwrap();
+    let srgb = photocraft_cms::Builtin::Srgb.profile();
+    let profile = |img: &photocraft_codecs::Image| img.icc.as_deref().map(|b| photocraft_cms::Profile::parse(b).unwrap());
+    assert!(!profile(&plain).unwrap().same_colors(srgb), "the plain export keeps ProPhoto");
+    assert!(profile(&shared).unwrap().same_colors(srgb), "the shared file is sRGB");
+    let green = |img: &photocraft_codecs::Image| img.to_rgba8()[1];
+    assert!(green(&shared) > green(&plain) + 30, "ProPhoto green is brighter in sRGB: {} vs {}", green(&shared), green(&plain));
+}

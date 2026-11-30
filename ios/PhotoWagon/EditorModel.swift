@@ -2207,9 +2207,9 @@ final class EditorModel: ObservableObject {
     }
 
     /// The document as JPEG XL: lossless, or lossy at `quality` (0–100), at `effort` (1–10).
-    func exportJXL(lossless: Bool, quality: Int, effort: Int) -> Data? {
+    func exportJXL(lossless: Bool, quality: Int, effort: Int, srgb: Bool = false) -> Data? {
         do {
-            return try editor.exportJxl(lossless: lossless, quality: UInt8(clamping: quality), effort: UInt8(clamping: effort), width: nil, srgb: false, transparency: true)
+            return try editor.exportJxl(lossless: lossless, quality: UInt8(clamping: quality), effort: UInt8(clamping: effort), width: nil, srgb: srgb, transparency: true)
         } catch {
             show(error)
             return nil
