@@ -91,7 +91,11 @@ struct ContentView: View {
         .preferredColorScheme(.dark)
         // A field's value is selected when you tap it, so typing replaces it (as in Photoshop's dialogs).
         // iOS may end the app once it's in the background: keep a recovery copy first.
-        .onChange(of: scenePhase) { _, phase in if phase == .background { model.saveRecovery(wait: true) } }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { model.saveRecovery(wait: true) }
+            if phase == .active { model.openShared() }
+        }
+        .onOpenURL { model.openIncoming($0) }
         .onChange(of: model.doc?.id) { _, _ in if !model.showHome { model.startTutorialIfNew() } }
         .onChange(of: model.showHome) { _, home in if !home { model.startTutorialIfNew() } }
         .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { note in

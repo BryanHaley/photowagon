@@ -966,3 +966,27 @@ extension EditorModel {
         }
     }
 }
+
+extension EditorModel {
+    /// A file opened in PhotoWagon from another app, or the share extension's call.
+    func openIncoming(_ url: URL) {
+        if url.isFileURL { open(url: url) } else if url == SharedInbox.openURL { openShared() }
+    }
+
+    /// Opens the images the share extension left, one after another; each leaves the inbox
+    /// once it's been tried.
+    func openShared(in inbox: URL? = SharedInbox.folder) {
+        guard let inbox, !busy else { return }
+        let files = SharedInbox.waiting(in: inbox)
+        guard let file = files.first else { return }
+        guard let data = try? Data(contentsOf: file) else {
+            try? FileManager.default.removeItem(at: file)
+            toast = "Can't read \(file.lastPathComponent)"
+            return openShared(in: inbox)
+        }
+        open(data: data, name: file.lastPathComponent, develop: files.count == 1) { [weak self] in
+            try? FileManager.default.removeItem(at: file)
+            self?.openShared(in: inbox)
+        }
+    }
+}

@@ -17,6 +17,7 @@ targets:
     platform: iOS
     sources:
       - path: PhotoWagon
+      - path: Shared
       # Help › Manual, made from Manual/*.md by Manual/build.sh.
       - path: Manual/Book
         type: folder
@@ -25,7 +26,26 @@ targets:
         basedOnDependencyAnalysis: false
         # Written by `cargo xtask ios` (the RustCore step).
         script: cp "$SRCROOT/../target/ios/Acknowledgements.json" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/"
+    entitlements:
+      path: PhotoWagon/PhotoWagon.entitlements
+      properties:
+        com.apple.security.application-groups: [group.net.bhaley.photowagon]
+    info:
+      path: PhotoWagon/Info.plist
+      properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        # Open in PhotoWagon from Files and other apps.
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Image
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [public.image, com.adobe.photoshop-image]
+        # The share extension opens the app with photowagon://open-shared.
+        CFBundleURLTypes:
+          - CFBundleURLName: net.bhaley.photowagon
+            CFBundleURLSchemes: [photowagon]
     dependencies:
+      - target: PhotoWagonShare
       # Built first, so the framework below is fresh before Xcode copies it.
       - target: RustCore
       - framework: Frameworks/PhotoWagonCore.xcframework
@@ -54,6 +74,34 @@ targets:
         INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone: UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
+  # PhotoWagon in the share sheet (Photos and other apps).
+  PhotoWagonShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: PhotoWagonShare
+      - path: Shared
+    entitlements:
+      path: PhotoWagonShare/PhotoWagonShare.entitlements
+      properties:
+        com.apple.security.application-groups: [group.net.bhaley.photowagon]
+    info:
+      path: PhotoWagonShare/Info.plist
+      properties:
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleDisplayName: PhotoWagon
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsImageWithMaxCount: 20
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: net.bhaley.photowagon.share
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: YES
   PhotoWagonUITests:
     type: bundle.ui-testing
     platform: iOS

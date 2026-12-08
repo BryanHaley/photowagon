@@ -2164,11 +2164,12 @@ final class EditorModel: ObservableObject {
     // MARK: - Files
 
     /// `develop` false skips Develop for camera raw files (and JPEG and HEIC, when set).
-    func open(data: Data, name: String, url: URL? = nil, develop: Bool = true) {
+    func open(data: Data, name: String, url: URL? = nil, develop: Bool = true, then done: (() -> Void)? = nil) {
         let note = ResultBox()
         let before = doc?.id
         whileBusy({ editor in note.out = try Self.load(editor, data, name) }, then: { [weak self] in
             guard let self else { return }
+            defer { done?() }
             if let text = note.out { self.toast = text }
             guard self.doc?.id != before else { return }
             self.opened(url: url)
