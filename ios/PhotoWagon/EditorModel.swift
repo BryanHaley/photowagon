@@ -375,14 +375,11 @@ final class EditorModel: ObservableObject {
             }
             previousTool = oldValue
             hint = tool.title
-            // A half-made crop, polygon or measurement belongs to its tool.
-            if oldValue == .crop { cropRect = nil }
-            if oldValue == .perspectiveCrop || oldValue == .polygonLasso { quad = [] }
+            if hasPending { commitPending(tool: oldValue) }
             if oldValue == .ruler { ruler = nil }
             if oldValue == .frame { pendingFrame = nil }
             updateCloneMark()
             marqueeBox = nil
-            if transform != nil, !typeDrag { commitTransform() }
             if tool.pathTool { loadWorkPath() }
             if tool == .objectSelect { showObjects(at: nil) } else { clearObjectHighlight() }
             refreshTypeBox()
@@ -944,6 +941,7 @@ final class EditorModel: ObservableObject {
     func isDirty(_ d: DocInfo) -> Bool { files[d.id]?.saved != d.revision }
 
     func activate(_ index: Int) {
+        if hasPending { return applyPending { [weak self] in self?.activate(index) } }
         do { _ = try editor.activate(index: UInt32(index)) } catch { show(error) }
         showHome = false
         sync()
@@ -1018,6 +1016,7 @@ final class EditorModel: ObservableObject {
     /// File › Place: the image as a new layer, then Free Transform to size it. `embedded` false
     /// (Layer › New › From Photos or From Files) makes a plain pixel layer.
     func place(data: Data, name: String, embedded: Bool? = nil, at: Point? = nil) {
+        if hasPending { return applyPending { [weak self] in self?.place(data: data, name: name, embedded: embedded, at: at) } }
         // The layer is named after the file: keep its name, in a folder of its own.
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let url = dir.appendingPathComponent(name)
@@ -1376,6 +1375,8 @@ final class EditorModel: ObservableObject {
             } else if !Self.keepsTransform(id) {
                 commitTransform()
             }
+        } else if hasPending, !Self.keepsPending(id) {
+            commitPending()
         }
         noteDispatched(id, params)
         do {
@@ -1399,6 +1400,9 @@ final class EditorModel: ObservableObject {
     }
 
     /// Run slow work off the main thread; the canvas waits.
+    /// What waits for the background job to finish (`applyPending`).
+    private var afterBusy: (() -> Void)?
+
     func whileBusy(_ work: @escaping @Sendable (Editor) throws -> Void, then: (() -> Void)? = nil) {
         guard !busy else { return }
         busy = true
@@ -1412,6 +1416,10 @@ final class EditorModel: ObservableObject {
                 if let failure { self.show(failure) }
                 self.sync()
                 then?()
+                if let next = self.afterBusy {
+                    self.afterBusy = nil
+                    next()
+                }
             }
         }
     }
@@ -1581,6 +1589,9 @@ final class EditorModel: ObservableObject {
 
     /// Run a slow command off the main thread; `then` gets its JSON result.
     func runInBackground(_ id: String, _ params: [String: Any] = [:], then: (([String: Any]?) -> Void)? = nil) {
+        if hasPending, !Self.keepsPending(id) {
+            return applyPending { [weak self] in self?.runInBackground(id, params, then: then) }
+        }
         noteDispatched(id, params)
         let p = json(params)
         let box = ResultBox()
@@ -2165,6 +2176,7 @@ final class EditorModel: ObservableObject {
 
     /// `develop` false skips Develop for camera raw files (and JPEG and HEIC, when set).
     func open(data: Data, name: String, url: URL? = nil, develop: Bool = true, then done: (() -> Void)? = nil) {
+        if hasPending { return applyPending { [weak self] in self?.open(data: data, name: name, url: url, develop: develop, then: done) } }
         let note = ResultBox()
         let before = doc?.id
         whileBusy({ editor in note.out = try Self.load(editor, data, name) }, then: { [weak self] in
@@ -2413,7 +2425,9 @@ final class EditorModel: ObservableObject {
 
     // MARK: - Pending work
 
-    func commitPending() {
+    /// `tool`: the tool the work belongs to, when it isn't the current one.
+    func commitPending(tool: Tool? = nil) {
+        let tool = tool ?? self.tool
         if fluidWarp != nil {
             commitFluidWarp()
         } else if !removeStrokes.isEmpty {
@@ -2429,6 +2443,8 @@ final class EditorModel: ObservableObject {
             cropRect = nil
             let (x0, y0, x1, y1) = (min(a.x, b.x), min(a.y, b.y), max(a.x, b.x), max(a.y, b.y))
             guard x1 - x0 >= 1, y1 - y0 >= 1 else { return }
+            let whole = x0 == 0 && y0 == 0 && Int(x1) == doc.map { Int($0.width) } && Int(y1) == doc.map { Int($0.height) }
+            guard !whole || cropAngle != 0 else { return }
             run("image.crop", ["x": Int(x0.rounded()), "y": Int(y0.rounded()), "width": Int((x1 - x0).rounded()), "height": Int((y1 - y0).rounded()),
                                "angle": cropAngle, "deleteCroppedPixels": deleteCroppedPixels])
             cropAngle = 0
@@ -2604,6 +2620,19 @@ final class EditorModel: ObservableObject {
 
     static func keepsTransform(_ id: String) -> Bool {
         id == "edit.transform" || id.hasPrefix("view.")
+    }
+
+    /// Commands that leave a crop, polygon, Remove strokes or warp waiting for Commit.
+    static func keepsPending(_ id: String) -> Bool {
+        keepsTransform(id) || id.hasPrefix("tools.") || id.hasPrefix("history.") || id == "edit.undo" || id == "edit.redo"
+    }
+
+    /// Applies work waiting for Commit, then does `next`: after the apply when it runs in the
+    /// background.
+    func applyPending(then next: @escaping () -> Void) {
+        guard hasPending else { return next() }
+        commitPending()
+        if busy { afterBusy = next } else { next() }
     }
 
     /// Applies the open Free Transform box; an untouched box just closes.

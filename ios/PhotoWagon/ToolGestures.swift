@@ -174,9 +174,11 @@ extension CanvasUIView {
                 if model.tool == .patch { model.liveBegin() }
             }
         case .marquee, .ellipse:
+            hiddenMarqueeBox = nil
             if let box = model.marqueeBox, let part = boxPart(box, at: startDoc) {
                 toolDrag = .marqueeBox(part, box)
             } else {
+                hiddenMarqueeBox = model.marqueeBox
                 model.marqueeBox = nil
             }
         case .polygonLasso, .perspectiveCrop:
@@ -291,7 +293,9 @@ extension CanvasUIView {
             model.place(scrubFrom.anchor, at: pixels(scrubFrom.point))
         case .marquee, .ellipse:
             if case let .marqueeBox(part, box) = toolDrag {
-                model.marqueeBox = box.dragged(part, dx: here.x - startDoc.x, dy: here.y - startDoc.y, keepRatio: model.marqueeLockRatio)
+                // The handle goes to the finger, where the loupe's crosshair is.
+                let from = box.handles.first { $0.0 == part }?.1 ?? startDoc
+                model.marqueeBox = box.dragged(part, dx: here.x - from.x, dy: here.y - from.y, keepRatio: model.marqueeLockRatio)
             } else {
                 let q = constrained(here, modifiers)
                 setToolPath(marquee(startDoc, q, ellipse: model.tool == .ellipse))
@@ -779,6 +783,9 @@ extension CanvasUIView {
         }
         if objectHold { model.clearObjectHighlight() }
         objectHold = false
+        if case let .marqueeBox(_, box) = toolDrag { model.marqueeBox = box }
+        if let box = hiddenMarqueeBox, model.doc?.id == box.doc, model.doc?.revision == box.revision { model.marqueeBox = box }
+        hiddenMarqueeBox = nil
         if case .patch = toolDrag {
             moveAnts(by: .zero)
             showSourceOutline(nil)

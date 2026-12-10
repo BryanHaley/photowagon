@@ -88,6 +88,27 @@ final class PrecisionTests: XCTestCase {
         XCTAssertNil(model.marqueeBox, "another tool")
     }
 
+    func testTheDraggedHandleFollowsTheFingerAndTwoFingersKeepTheBox() {
+        let (model, canvas) = canvas(tool: .marquee)
+        canvas.drag(pt(100, 100), pt(200, 150))
+        // Taken a little off the bottom right corner: the corner lands where the finger ends.
+        canvas.drag(pt(204, 153), pt(230, 170))
+        XCTAssertEqual(model.marqueeBox?.rect, [100, 100, 130, 70])
+
+        // A pinch or pan starts as one finger off the box, then is cancelled.
+        canvas.gesture = (1, 0, false)
+        canvas.toolBegan(ToolTouch(canvas.toScreen(pt(350, 350))))
+        canvas.toolCancelled()
+        XCTAssertEqual(model.marqueeBox?.rect, [100, 100, 130, 70], "back after a pinch")
+        canvas.toolBegan(ToolTouch(canvas.toScreen(pt(230, 170))))
+        canvas.toolMoved(ToolTouch(canvas.toScreen(pt(260, 200)), time: 1))
+        canvas.toolCancelled()
+        XCTAssertEqual(model.marqueeBox?.rect, [100, 100, 130, 70], "a cancelled handle drag goes back")
+        model.zoom(by: 2)
+        model.sync()
+        XCTAssertNotNil(model.marqueeBox, "zooming keeps it")
+    }
+
     func testPolygonPointsShowWhereTheyGoAndMove() {
         let (model, canvas) = canvas(tool: .polygonLasso)
         for p in [pt(100, 100), pt(300, 100), pt(200, 300)] { canvas.tap(p) }

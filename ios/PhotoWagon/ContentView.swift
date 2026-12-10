@@ -127,8 +127,11 @@ struct ContentView: View {
             model.exported(result, kind: job?.kind)
         }
         .onChange(of: model.request) { _, r in
-            if let r { handle(r) }
             model.request = nil
+            guard let r else { return }
+            if case .panel = r { return handle(r) }
+            if [.closePanels, .search, .canvasColor].contains(r) { return handle(r) }
+            model.applyPending { handle(r) }
         }
         .onDrop(of: [.image, .data], isTargeted: nil) { providers in model.drop(providers, place: false) }
     }

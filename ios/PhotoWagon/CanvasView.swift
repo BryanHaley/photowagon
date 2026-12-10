@@ -84,6 +84,8 @@ final class CanvasUIView: UIView, UIPointerInteractionDelegate, UIGestureRecogni
     /// ⌥ or the secondary button was down when the gesture began.
     var altDown = false
     var toolDrag = ToolDrag.none
+    /// The marquee's box a new touch hid, back if two fingers take over.
+    var hiddenMarqueeBox: MarqueeBox?
     var penClosed = false
     var sliceRects: [[Float]] = []
     /// Work in progress: crop box, transform box, polygons, paths, markers.
